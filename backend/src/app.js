@@ -2,6 +2,8 @@ import cors from "cors";
 import express from "express";
 import prisma from "./config/prisma.js";
 import { createAuthRouter } from "./routes/auth.js";
+import roadmapRouter from "./routes/roadmap.js";
+import progressRouter from "./routes/progress.js";
 
 const app = express()
 
@@ -9,6 +11,8 @@ const app = express()
 app.use(cors())
 app.use(express.json())
 app.use("/api/auth", createAuthRouter(prisma));
+app.use("/api/roadmaps", roadmapRouter);
+app.use("/api/progress", progressRouter);
 
 // database test
 app.get("/test-db", async (req, res) => {
