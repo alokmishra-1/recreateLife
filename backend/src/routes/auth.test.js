@@ -369,4 +369,117 @@ test("login fails safely when JWT configuration is missing", async () => {
   }, { jwtSecret: "" });
 });
 
+test("GET /me returns only selected authenticated user fields", async () => {
+  const createdAt = new Date().toISOString();
+  let lookupArgs;
+  const prisma = {
+    user: {
+      findUnique: async (args) => {
+        lookupArgs = args;
+        return {
+          id: 1,
+          name: "Ada Lovelace",
+          email: "ada@example.com",
+          createdAt,
+        };
+      },
+    },
+  };
+  const token = jwt.sign(
+    { sub: "1", email: "ada@example.com" },
+    "test-me-secret",
+    { expiresIn: "15m" },
+  );
+
+  await withAuthEndpoint(prisma, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(body, {
+      success: true,
+      user: {
+        id: 1,
+        name: "Ada Lovelace",
+        email: "ada@example.com",
+        createdAt,
+      },
+    });
+    assert.deepEqual(lookupArgs, {
+      where: { id: 1 },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        createdAt: true,
+      },
+    });
+  }, { jwtSecret: "test-me-secret" });
+});
+
+test("GET /me rejects a valid token when its user no longer exists", async () => {
+  const prisma = {
+    user: {
+      findUnique: async () => null,
+    },
+  };
+  const token = jwt.sign({ sub: "1" }, "test-me-secret");
+
+  await withAuthEndpoint(prisma, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      message: "Invalid or expired token.",
+    });
+  }, { jwtSecret: "test-me-secret" });
+});
+
+test("GET /me rejects missing, invalid, and expired tokens before database access", async () => {
+  let databaseCalled = false;
+  const prisma = {
+    user: {
+      findUnique: async () => {
+        databaseCalled = true;
+        return null;
+      },
+    },
+  };
+  const secret = "test-me-secret";
+  const expiredToken = jwt.sign({ sub: "1" }, secret, { expiresIn: -1 });
+
+  await withAuthEndpoint(prisma, async (baseUrl) => {
+    const requests = [
+      { headers: {}, message: "Authentication required." },
+      {
+        headers: { authorization: "Bearer invalid-token" },
+        message: "Invalid or expired token.",
+      },
+      {
+        headers: { authorization: `Bearer ${expiredToken}` },
+        message: "Invalid or expired token.",
+      },
+    ];
+
+    for (const request of requests) {
+      const response = await fetch(`${baseUrl}/api/auth/me`, {
+        headers: request.headers,
+      });
+
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), {
+        success: false,
+        message: request.message,
+      });
+    }
+  }, { jwtSecret: secret });
+
+  assert.equal(databaseCalled, false);
+});
+
 

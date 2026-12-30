@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import express from "express";
 import jwt from "jsonwebtoken";
+import { createAuthMiddleware } from "../middleware/auth.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BCRYPT_ROUNDS = 12;
@@ -21,6 +22,13 @@ function sendEmailConflict(res) {
   return res.status(409).json({
     success: false,
     message: "An account with this email already exists.",
+  });
+}
+
+function sendInvalidToken(res) {
+  return res.status(401).json({
+    success: false,
+    message: "Invalid or expired token.",
   });
 }
 
@@ -78,6 +86,7 @@ export function createAuthRouter(prisma, options = {}) {
   const jwtSecret = options.jwtSecret ?? process.env.JWT_SECRET;
   const jwtExpiresIn = options.jwtExpiresIn ?? process.env.JWT_EXPIRES_IN ?? "1h";
   const router = express.Router();
+  const authenticate = createAuthMiddleware({ jwtSecret });
 
   router.post("/register", async (req, res) => {
     const { errors, name, email, password } = validateRegistration(req.body);
@@ -226,6 +235,44 @@ export function createAuthRouter(prisma, options = {}) {
       return res.status(500).json({
         success: false,
         message: "Unable to log in.",
+      });
+    }
+  });
+
+  router.get("/me", authenticate, async (req, res) => {
+    const userId = Number(req.user.sub);
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId < 1 ||
+      userId > 2_147_483_647
+    ) {
+      return sendInvalidToken(res);
+    }
+
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          createdAt: true,
+        },
+      });
+
+      if (!user) {
+        return sendInvalidToken(res);
+      }
+
+      return res.status(200).json({
+        success: true,
+        user,
+      });
+    } catch (error) {
+      console.error("Authenticated user lookup failed:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve user.",
       });
     }
   });
