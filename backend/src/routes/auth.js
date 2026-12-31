@@ -1,3 +1,4 @@
+
 import bcrypt from "bcrypt";
 import express from "express";
 import jwt from "jsonwebtoken";
@@ -5,6 +6,7 @@ import jwt from "jsonwebtoken";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BCRYPT_ROUNDS = 12;
 const MAX_BCRYPT_PASSWORD_BYTES = 72;
+
 const DUMMY_PASSWORD_HASH =
   "$2b$12$tbGVRRAwnb1wzxOsqjl4dO/qXm/TDNrBOpEcyV7aEdMgwGg4yZCnG";
 
@@ -26,9 +28,17 @@ function sendEmailConflict(res) {
 
 function validateRegistration(body) {
   const errors = {};
-  const name = typeof body?.name === "string" ? body.name.trim() : "";
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const password = typeof body?.password === "string" ? body.password : "";
+
+  const name =
+    typeof body?.name === "string" ? body.name.trim() : "";
+
+  const email =
+    typeof body?.email === "string"
+      ? body.email.trim().toLowerCase()
+      : "";
+
+  const password =
+    typeof body?.password === "string" ? body.password : "";
 
   if (!name) {
     errors.name = "Name is required.";
@@ -46,7 +56,9 @@ function validateRegistration(body) {
     errors.password = "Password is required.";
   } else if (Array.from(password).length < 8) {
     errors.password = "Password must be at least 8 characters.";
-  } else if (Buffer.byteLength(password, "utf8") > MAX_BCRYPT_PASSWORD_BYTES) {
+  } else if (
+    Buffer.byteLength(password, "utf8") > MAX_BCRYPT_PASSWORD_BYTES
+  ) {
     errors.password = "Password must be 72 bytes or fewer.";
   }
 
@@ -55,9 +67,14 @@ function validateRegistration(body) {
 
 function validateLogin(body) {
   const errors = {};
+
   const email =
-    typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const password = typeof body?.password === "string" ? body.password : "";
+    typeof body?.email === "string"
+      ? body.email.trim().toLowerCase()
+      : "";
+
+  const password =
+    typeof body?.password === "string" ? body.password : "";
 
   if (!email) {
     errors.email = "Email is required.";
@@ -67,7 +84,9 @@ function validateLogin(body) {
 
   if (!password) {
     errors.password = "Password is required.";
-  } else if (Buffer.byteLength(password, "utf8") > MAX_BCRYPT_PASSWORD_BYTES) {
+  } else if (
+    Buffer.byteLength(password, "utf8") > MAX_BCRYPT_PASSWORD_BYTES
+  ) {
     errors.password = "Password must be 72 bytes or fewer.";
   }
 
@@ -76,11 +95,15 @@ function validateLogin(body) {
 
 export function createAuthRouter(prisma, options = {}) {
   const jwtSecret = options.jwtSecret ?? process.env.JWT_SECRET;
-  const jwtExpiresIn = options.jwtExpiresIn ?? process.env.JWT_EXPIRES_IN ?? "1h";
+
+  const jwtExpiresIn =
+    options.jwtExpiresIn ?? process.env.JWT_EXPIRES_IN ?? "1h";
+
   const router = express.Router();
 
-  router.post("/register", async (req, res) => {
-    const { errors, name, email, password } = validateRegistration(req.body);
+  router.post("/register", async (req, res, next) => {
+    const { errors, name, email, password } =
+      validateRegistration(req.body);
 
     if (Object.keys(errors).length > 0) {
       return res.status(400).json({
@@ -100,7 +123,11 @@ export function createAuthRouter(prisma, options = {}) {
         return sendEmailConflict(res);
       }
 
-      const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
+      const hashedPassword = await bcrypt.hash(
+        password,
+        BCRYPT_ROUNDS
+      );
+
       const user = await prisma.user.create({
         data: {
           name,
@@ -125,15 +152,11 @@ export function createAuthRouter(prisma, options = {}) {
         return sendEmailConflict(res);
       }
 
-      console.error("User registration failed:", error);
-      return res.status(500).json({
-        success: false,
-        message: "Unable to register user.",
-      });
+      next(error);
     }
   });
 
-  router.post("/login", async (req, res) => {
+  router.post("/login", async (req, res, next) => {
     const { errors, email, password } = validateLogin(req.body);
 
     if (Object.keys(errors).length > 0) {
@@ -141,6 +164,15 @@ export function createAuthRouter(prisma, options = {}) {
         success: false,
         message: "Please provide valid login details.",
         errors,
+      });
+    }
+
+    if (!jwtSecret) {
+      console.error("JWT_SECRET is not configured.");
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to log in.",
       });
     }
 
@@ -158,7 +190,7 @@ export function createAuthRouter(prisma, options = {}) {
 
       const passwordMatches = await bcrypt.compare(
         password,
-        user?.password ?? DUMMY_PASSWORD_HASH,
+        user?.password ?? DUMMY_PASSWORD_HASH
       );
 
       if (!user || !passwordMatches) {
@@ -168,35 +200,20 @@ export function createAuthRouter(prisma, options = {}) {
         });
       }
 
-      if (!jwtSecret) {
-        console.error("User login failed: JWT_SECRET is not configured.");
-        return res.status(500).json({
-          success: false,
-          message: "Unable to log in.",
-        });
-      }
-
-      let token;
-      try {
-        token = jwt.sign(
-          {
-            sub: String(user.id),
-            email: user.email,
-          },
-          jwtSecret,
-          {
-            expiresIn: jwtExpiresIn,
-          },
-        );
-      } catch (error) {
-        console.error("JWT generation failed:", error);
-        return res.status(500).json({
-          success: false,
-          message: "Unable to log in.",
-        });
-      }
+      const token = jwt.sign(
+        {
+          sub: String(user.id),
+          email: user.email,
+        },
+        jwtSecret,
+        {
+          expiresIn: jwtExpiresIn,
+          algorithm: "HS256",
+        }
+      );
 
       const payload = jwt.decode(token);
+
       const cookieMaxAge =
         payload?.exp && payload?.iat
           ? (payload.exp - payload.iat) * 1000
@@ -222,15 +239,11 @@ export function createAuthRouter(prisma, options = {}) {
         },
       });
     } catch (error) {
-      console.error("User login failed:", error);
-      return res.status(500).json({
-        success: false,
-        message: "Unable to log in.",
-      });
+      next(error);
     }
   });
 
   return router;
 }
 
-export default createAuthRouter
+export default createAuthRouter;

@@ -1,15 +1,18 @@
+
 import { Router } from "express";
 import prisma from "../config/prisma.js";
+import adminOnly from "../middleware/adminMiddleware.js";
+import validateOptionalDescription from "../utils/validation.js";
 
 const router = Router();
 
-// GET all roadmaps
+// ========================================
+// GET ALL ROADMAPS
+// ========================================
 router.get("/", async (req, res) => {
   try {
     const roadmaps = await prisma.roadmap.findMany({
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: { createdAt: "desc" },
     });
 
     res.status(200).json({
@@ -19,7 +22,6 @@ router.get("/", async (req, res) => {
     });
   } catch (error) {
     console.error("Fetch roadmaps error:", error);
-
     res.status(500).json({
       success: false,
       message: "Failed to fetch roadmaps",
@@ -27,7 +29,9 @@ router.get("/", async (req, res) => {
   }
 });
 
-// GET single roadmap with subjects, chapters and topics
+// ========================================
+// GET SINGLE ROADMAP WITH ALL CONTENT
+// ========================================
 router.get("/:id", async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -67,7 +71,6 @@ router.get("/:id", async (req, res) => {
     });
   } catch (error) {
     console.error("Fetch roadmap error:", error);
-
     res.status(500).json({
       success: false,
       message: "Failed to fetch roadmap",
@@ -75,7 +78,9 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-// GET subjects by roadmap ID
+
+// GET SUBJECTS BY ROADMAP ID
+
 router.get("/:id/subjects", async (req, res) => {
   try {
     const roadmapId = Number(req.params.id);
@@ -87,16 +92,24 @@ router.get("/:id/subjects", async (req, res) => {
       });
     }
 
-    const subjects = await prisma.subject.findMany({
-      where: {
-        roadmapId,
-      },
-      orderBy: {
-        createdAt: "asc",
-      },
+    const roadmap = await prisma.roadmap.findUnique({
+      where: { id: roadmapId },
+      select: { id: true },
     });
 
-    res.status(200).json({
+    if (!roadmap) {
+      return res.status(404).json({
+        success: false,
+        message: "Roadmap not found",
+      });
+    }
+
+    const subjects = await prisma.subject.findMany({
+      where: { roadmapId },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return res.status(200).json({
       success: true,
       count: subjects.length,
       subjects,
@@ -104,24 +117,24 @@ router.get("/:id/subjects", async (req, res) => {
   } catch (error) {
     console.error("Fetch subjects error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to fetch subjects",
     });
   }
 });
 
-// GET chapters by subject ID
+
+// GET CHAPTERS BY SUBJECT ID
+
 router.get("/:id/subjects/:subjectId/chapters", async (req, res) => {
   try {
     const roadmapId = Number(req.params.id);
     const subjectId = Number(req.params.subjectId);
 
     if (
-      !Number.isInteger(roadmapId) ||
-      roadmapId <= 0 ||
-      !Number.isInteger(subjectId) ||
-      subjectId <= 0
+      !Number.isInteger(roadmapId) || roadmapId <= 0 ||
+      !Number.isInteger(subjectId) || subjectId <= 0
     ) {
       return res.status(400).json({
         success: false,
@@ -129,19 +142,30 @@ router.get("/:id/subjects/:subjectId/chapters", async (req, res) => {
       });
     }
 
+    const subject = await prisma.subject.findFirst({
+      where: {
+        id: subjectId,
+        roadmapId,
+      },
+      select: { id: true },
+    });
+
+    if (!subject) {
+      return res.status(404).json({
+        success: false,
+        message: "Subject not found in this roadmap",
+      });
+    }
+
     const chapters = await prisma.chapter.findMany({
       where: {
         subjectId,
-        subject: {
-          roadmapId,
-        },
+        subject: { roadmapId },
       },
-      orderBy: {
-        createdAt: "asc",
-      },
+      orderBy: { createdAt: "asc" },
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: chapters.length,
       chapters,
@@ -149,14 +173,15 @@ router.get("/:id/subjects/:subjectId/chapters", async (req, res) => {
   } catch (error) {
     console.error("Fetch chapters error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to fetch chapters",
     });
   }
 });
 
-// GET topics by chapter ID
+// GET TOPICS BY CHAPTER ID
+
 router.get(
   "/:id/subjects/:subjectId/chapters/:chapterId/topics",
   async (req, res) => {
@@ -176,22 +201,34 @@ router.get(
         });
       }
 
+      const chapter = await prisma.chapter.findFirst({
+        where: {
+          id: chapterId,
+          subjectId,
+          subject: { roadmapId },
+        },
+        select: { id: true },
+      });
+
+      if (!chapter) {
+        return res.status(404).json({
+          success: false,
+          message: "Chapter not found in this roadmap",
+        });
+      }
+
       const topics = await prisma.topic.findMany({
         where: {
           chapterId,
           chapter: {
             subjectId,
-            subject: {
-              roadmapId,
-            },
+            subject: { roadmapId },
           },
         },
-        orderBy: {
-          createdAt: "asc",
-        },
+        orderBy: { createdAt: "asc" },
       });
 
-      res.status(200).json({
+      return res.status(200).json({
         success: true,
         count: topics.length,
         topics,
@@ -199,7 +236,7 @@ router.get(
     } catch (error) {
       console.error("Fetch topics error:", error);
 
-      res.status(500).json({
+      return res.status(500).json({
         success: false,
         message: "Failed to fetch topics",
       });
@@ -207,26 +244,36 @@ router.get(
   }
 );
 
-// CREATE roadmap
-router.post("/", async (req, res) => {
+// CREATE ROADMAP - ADMIN ONLY
+
+router.post("/", adminOnly, async (req, res) => {
   try {
     const { title, description } = req.body;
 
-    if (!title || !title.trim()) {
+    if (typeof title !== "string" || !title.trim()) {
       return res.status(400).json({
         success: false,
         message: "Roadmap title is required",
       });
     }
 
+    const descriptionResult = validateOptionalDescription(description);
+
+    if (!descriptionResult.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string",
+      });
+    }
+
     const roadmap = await prisma.roadmap.create({
       data: {
         title: title.trim(),
-        description: description?.trim() || null,
+        description: descriptionResult.value,
       },
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Roadmap created successfully",
       roadmap,
@@ -234,15 +281,17 @@ router.post("/", async (req, res) => {
   } catch (error) {
     console.error("Create roadmap error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to create roadmap",
     });
   }
 });
 
-// UPDATE roadmap
-router.put("/:id", async (req, res) => {
+
+// UPDATE ROADMAP - ADMIN ONLY
+
+router.put("/:id", adminOnly, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { title, description } = req.body;
@@ -255,12 +304,31 @@ router.put("/:id", async (req, res) => {
     }
 
     if (
-      (title !== undefined && !title.trim()) ||
-      (description !== undefined && typeof description !== "string")
+      title !== undefined &&
+      (typeof title !== "string" || !title.trim())
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid roadmap details",
+        message: "Invalid roadmap title",
+      });
+    }
+
+    if (title === undefined && description === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one field is required",
+      });
+    }
+
+    const descriptionResult =
+      description !== undefined
+        ? validateOptionalDescription(description)
+        : null;
+
+    if (descriptionResult && !descriptionResult.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string",
       });
     }
 
@@ -280,12 +348,12 @@ router.put("/:id", async (req, res) => {
       data: {
         ...(title !== undefined && { title: title.trim() }),
         ...(description !== undefined && {
-          description: description.trim() || null,
+          description: descriptionResult.value,
         }),
       },
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Roadmap updated successfully",
       roadmap,
@@ -293,15 +361,17 @@ router.put("/:id", async (req, res) => {
   } catch (error) {
     console.error("Update roadmap error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to update roadmap",
     });
   }
 });
 
-// DELETE roadmap
-router.delete("/:id", async (req, res) => {
+// ========================================
+// DELETE ROADMAP - ADMIN ONLY
+// ========================================
+router.delete("/:id", adminOnly, async (req, res) => {
   try {
     const id = Number(req.params.id);
 
@@ -333,7 +403,6 @@ router.delete("/:id", async (req, res) => {
     });
   } catch (error) {
     console.error("Delete roadmap error:", error);
-
     res.status(500).json({
       success: false,
       message: "Failed to delete roadmap",
@@ -341,8 +410,9 @@ router.delete("/:id", async (req, res) => {
   }
 });
 
-// CREATE subject under a roadmap
-router.post("/:id/subjects", async (req, res) => {
+// CREATE SUBJECT - ADMIN ONLY
+
+router.post("/:id/subjects", adminOnly, async (req, res) => {
   try {
     const roadmapId = Number(req.params.id);
     const { title, description } = req.body;
@@ -361,6 +431,15 @@ router.post("/:id/subjects", async (req, res) => {
       });
     }
 
+    const descriptionResult = validateOptionalDescription(description);
+
+    if (!descriptionResult.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string",
+      });
+    }
+
     const roadmap = await prisma.roadmap.findUnique({
       where: { id: roadmapId },
     });
@@ -375,15 +454,12 @@ router.post("/:id/subjects", async (req, res) => {
     const subject = await prisma.subject.create({
       data: {
         title: title.trim(),
-        description:
-          typeof description === "string"
-            ? description.trim() || null
-            : null,
+        description: descriptionResult.value,
         roadmapId,
       },
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Subject created successfully",
       subject,
@@ -391,15 +467,17 @@ router.post("/:id/subjects", async (req, res) => {
   } catch (error) {
     console.error("Create subject error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to create subject",
     });
   }
 });
 
-// UPDATE subject
-router.put("/:id/subjects/:subjectId", async (req, res) => {
+
+// UPDATE SUBJECT - ADMIN ONLY
+
+router.put("/:id/subjects/:subjectId", adminOnly, async (req, res) => {
   try {
     const roadmapId = Number(req.params.id);
     const subjectId = Number(req.params.subjectId);
@@ -416,13 +494,31 @@ router.put("/:id/subjects/:subjectId", async (req, res) => {
     }
 
     if (
-      (title !== undefined &&
-        (typeof title !== "string" || !title.trim())) ||
-      (description !== undefined && typeof description !== "string")
+      title !== undefined &&
+      (typeof title !== "string" || !title.trim())
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid subject details",
+        message: "Invalid subject title",
+      });
+    }
+
+    if (title === undefined && description === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one field is required",
+      });
+    }
+
+    const descriptionResult =
+      description !== undefined
+        ? validateOptionalDescription(description)
+        : null;
+
+    if (descriptionResult && !descriptionResult.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string",
       });
     }
 
@@ -445,12 +541,12 @@ router.put("/:id/subjects/:subjectId", async (req, res) => {
       data: {
         ...(title !== undefined && { title: title.trim() }),
         ...(description !== undefined && {
-          description: description.trim() || null,
+          description: descriptionResult.value,
         }),
       },
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Subject updated successfully",
       subject,
@@ -458,15 +554,17 @@ router.put("/:id/subjects/:subjectId", async (req, res) => {
   } catch (error) {
     console.error("Update subject error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to update subject",
     });
   }
 });
 
-// DELETE subject
-router.delete("/:id/subjects/:subjectId", async (req, res) => {
+// ========================================
+// DELETE SUBJECT - ADMIN ONLY
+// ========================================
+router.delete("/:id/subjects/:subjectId", adminOnly, async (req, res) => {
   try {
     const roadmapId = Number(req.params.id);
     const subjectId = Number(req.params.subjectId);
@@ -482,10 +580,7 @@ router.delete("/:id/subjects/:subjectId", async (req, res) => {
     }
 
     const existingSubject = await prisma.subject.findFirst({
-      where: {
-        id: subjectId,
-        roadmapId,
-      },
+      where: { id: subjectId, roadmapId },
     });
 
     if (!existingSubject) {
@@ -496,9 +591,7 @@ router.delete("/:id/subjects/:subjectId", async (req, res) => {
     }
 
     await prisma.subject.delete({
-      where: {
-        id: subjectId,
-      },
+      where: { id: subjectId },
     });
 
     res.status(200).json({
@@ -507,7 +600,6 @@ router.delete("/:id/subjects/:subjectId", async (req, res) => {
     });
   } catch (error) {
     console.error("Delete subject error:", error);
-
     res.status(500).json({
       success: false,
       message: "Failed to delete subject",
@@ -515,76 +607,82 @@ router.delete("/:id/subjects/:subjectId", async (req, res) => {
   }
 });
 
-// CREATE chapter under a subject
-router.post(
-  "/:id/subjects/:subjectId/chapters",
-  async (req, res) => {
-    try {
-      const roadmapId = Number(req.params.id);
-      const subjectId = Number(req.params.subjectId);
-      const { title, description } = req.body;
+// CREATE CHAPTER - ADMIN ONLY
 
-      if (
-        !Number.isInteger(roadmapId) || roadmapId <= 0 ||
-        !Number.isInteger(subjectId) || subjectId <= 0
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid IDs",
-        });
-      }
+router.post("/:id/subjects/:subjectId/chapters", adminOnly, async (req, res) => {
+  try {
+    const roadmapId = Number(req.params.id);
+    const subjectId = Number(req.params.subjectId);
+    const { title, description } = req.body;
 
-      if (typeof title !== "string" || !title.trim()) {
-        return res.status(400).json({
-          success: false,
-          message: "Chapter title is required",
-        });
-      }
-
-      const subject = await prisma.subject.findFirst({
-        where: {
-          id: subjectId,
-          roadmapId,
-        },
-      });
-
-      if (!subject) {
-        return res.status(404).json({
-          success: false,
-          message: "Subject not found in this roadmap",
-        });
-      }
-
-      const chapter = await prisma.chapter.create({
-        data: {
-          title: title.trim(),
-          description:
-            typeof description === "string"
-              ? description.trim() || null
-              : null,
-          subjectId,
-        },
-      });
-
-      res.status(201).json({
-        success: true,
-        message: "Chapter created successfully",
-        chapter,
-      });
-    } catch (error) {
-      console.error("Create chapter error:", error);
-
-      res.status(500).json({
+    if (
+      !Number.isInteger(roadmapId) || roadmapId <= 0 ||
+      !Number.isInteger(subjectId) || subjectId <= 0
+    ) {
+      return res.status(400).json({
         success: false,
-        message: "Failed to create chapter",
+        message: "Invalid IDs",
       });
     }
-  }
-);
 
-// UPDATE chapter
+    if (typeof title !== "string" || !title.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Chapter title is required",
+      });
+    }
+
+    const descriptionResult = validateOptionalDescription(description);
+
+    if (!descriptionResult.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string",
+      });
+    }
+
+    const subject = await prisma.subject.findFirst({
+      where: {
+        id: subjectId,
+        roadmapId,
+      },
+    });
+
+    if (!subject) {
+      return res.status(404).json({
+        success: false,
+        message: "Subject not found in this roadmap",
+      });
+    }
+
+    const chapter = await prisma.chapter.create({
+      data: {
+        title: title.trim(),
+        description: descriptionResult.value,
+        subjectId,
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Chapter created successfully",
+      chapter,
+    });
+  } catch (error) {
+    console.error("Create chapter error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to create chapter",
+    });
+  }
+});
+
+// UPDATE CHAPTER - ADMIN ONLY
+
 router.put(
   "/:id/subjects/:subjectId/chapters/:chapterId",
+  adminOnly,
   async (req, res) => {
     try {
       const roadmapId = Number(req.params.id);
@@ -604,13 +702,31 @@ router.put(
       }
 
       if (
-        (title !== undefined &&
-          (typeof title !== "string" || !title.trim())) ||
-        (description !== undefined && typeof description !== "string")
+        title !== undefined &&
+        (typeof title !== "string" || !title.trim())
       ) {
         return res.status(400).json({
           success: false,
-          message: "Invalid chapter details",
+          message: "Invalid chapter title",
+        });
+      }
+
+      if (title === undefined && description === undefined) {
+        return res.status(400).json({
+          success: false,
+          message: "At least one field is required",
+        });
+      }
+
+      const descriptionResult =
+        description !== undefined
+          ? validateOptionalDescription(description)
+          : null;
+
+      if (descriptionResult && !descriptionResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: "Description must be a string",
         });
       }
 
@@ -618,9 +734,7 @@ router.put(
         where: {
           id: chapterId,
           subjectId,
-          subject: {
-            roadmapId,
-          },
+          subject: { roadmapId },
         },
       });
 
@@ -636,12 +750,12 @@ router.put(
         data: {
           ...(title !== undefined && { title: title.trim() }),
           ...(description !== undefined && {
-            description: description.trim() || null,
+            description: descriptionResult.value,
           }),
         },
       });
 
-      res.status(200).json({
+      return res.status(200).json({
         success: true,
         message: "Chapter updated successfully",
         chapter,
@@ -649,7 +763,7 @@ router.put(
     } catch (error) {
       console.error("Update chapter error:", error);
 
-      res.status(500).json({
+      return res.status(500).json({
         success: false,
         message: "Failed to update chapter",
       });
@@ -657,9 +771,12 @@ router.put(
   }
 );
 
-// DELETE chapter
+// ========================================
+// DELETE CHAPTER - ADMIN ONLY
+// ========================================
 router.delete(
   "/:id/subjects/:subjectId/chapters/:chapterId",
+  adminOnly,
   async (req, res) => {
     try {
       const roadmapId = Number(req.params.id);
@@ -681,9 +798,7 @@ router.delete(
         where: {
           id: chapterId,
           subjectId,
-          subject: {
-            roadmapId,
-          },
+          subject: { roadmapId },
         },
       });
 
@@ -695,9 +810,7 @@ router.delete(
       }
 
       await prisma.chapter.delete({
-        where: {
-          id: chapterId,
-        },
+        where: { id: chapterId },
       });
 
       res.status(200).json({
@@ -706,7 +819,6 @@ router.delete(
       });
     } catch (error) {
       console.error("Delete chapter error:", error);
-
       res.status(500).json({
         success: false,
         message: "Failed to delete chapter",
@@ -715,9 +827,10 @@ router.delete(
   }
 );
 
-// CREATE topic under a chapter
+// CREATE TOPIC - ADMIN ONLY
 router.post(
   "/:id/subjects/:subjectId/chapters/:chapterId/topics",
+  adminOnly,
   async (req, res) => {
     try {
       const roadmapId = Number(req.params.id);
@@ -743,13 +856,20 @@ router.post(
         });
       }
 
+      const descriptionResult = validateOptionalDescription(description);
+
+      if (!descriptionResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: "Description must be a string",
+        });
+      }
+
       const chapter = await prisma.chapter.findFirst({
         where: {
           id: chapterId,
           subjectId,
-          subject: {
-            roadmapId,
-          },
+          subject: { roadmapId },
         },
       });
 
@@ -763,15 +883,12 @@ router.post(
       const topic = await prisma.topic.create({
         data: {
           title: title.trim(),
-          description:
-            typeof description === "string"
-              ? description.trim() || null
-              : null,
+          description: descriptionResult.value,
           chapterId,
         },
       });
 
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
         message: "Topic created successfully",
         topic,
@@ -779,7 +896,7 @@ router.post(
     } catch (error) {
       console.error("Create topic error:", error);
 
-      res.status(500).json({
+      return res.status(500).json({
         success: false,
         message: "Failed to create topic",
       });
@@ -787,16 +904,18 @@ router.post(
   }
 );
 
-// UPDATE topic
+
+// UPDATE TOPIC - ADMIN ONLY
+
 router.put(
   "/:id/subjects/:subjectId/chapters/:chapterId/topics/:topicId",
+  adminOnly,
   async (req, res) => {
     try {
       const roadmapId = Number(req.params.id);
       const subjectId = Number(req.params.subjectId);
       const chapterId = Number(req.params.chapterId);
       const topicId = Number(req.params.topicId);
-
       const { title, description } = req.body;
 
       if (
@@ -812,13 +931,31 @@ router.put(
       }
 
       if (
-        (title !== undefined &&
-          (typeof title !== "string" || !title.trim())) ||
-        (description !== undefined && typeof description !== "string")
+        title !== undefined &&
+        (typeof title !== "string" || !title.trim())
       ) {
         return res.status(400).json({
           success: false,
-          message: "Invalid topic details",
+          message: "Invalid topic title",
+        });
+      }
+
+      if (title === undefined && description === undefined) {
+        return res.status(400).json({
+          success: false,
+          message: "At least one field is required",
+        });
+      }
+
+      const descriptionResult =
+        description !== undefined
+          ? validateOptionalDescription(description)
+          : null;
+
+      if (descriptionResult && !descriptionResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: "Description must be a string",
         });
       }
 
@@ -845,12 +982,12 @@ router.put(
         data: {
           ...(title !== undefined && { title: title.trim() }),
           ...(description !== undefined && {
-            description: description.trim() || null,
+            description: descriptionResult.value,
           }),
         },
       });
 
-      res.status(200).json({
+      return res.status(200).json({
         success: true,
         message: "Topic updated successfully",
         topic,
@@ -858,7 +995,7 @@ router.put(
     } catch (error) {
       console.error("Update topic error:", error);
 
-      res.status(500).json({
+      return res.status(500).json({
         success: false,
         message: "Failed to update topic",
       });
@@ -866,9 +1003,12 @@ router.put(
   }
 );
 
-// DELETE topic
+// ========================================
+// DELETE TOPIC - ADMIN ONLY
+// ========================================
 router.delete(
   "/:id/subjects/:subjectId/chapters/:chapterId/topics/:topicId",
+  adminOnly,
   async (req, res) => {
     try {
       const roadmapId = Number(req.params.id);
@@ -916,7 +1056,6 @@ router.delete(
       });
     } catch (error) {
       console.error("Delete topic error:", error);
-
       res.status(500).json({
         success: false,
         message: "Failed to delete topic",

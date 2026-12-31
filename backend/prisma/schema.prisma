@@ -7,71 +7,71 @@ datasource db {
   provider = "postgresql"
 }
 
-
 model User {
-  id        Int      @id @default(autoincrement())
+  id        Int            @id @default(autoincrement())
   name      String
-  progress UserProgress[]
-  email     String   @unique
+  email     String         @unique
   password  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  role      String         @default("USER")
+  progress  UserProgress[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 }
 
 model Roadmap {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   title       String
-  subjects Subject[]
   description String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  subjects    Subject[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model Subject {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   title       String
   description String?
   roadmapId   Int
-  chapters Chapter[]
-  roadmap     Roadmap  @relation(fields: [roadmapId], references: [id])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  roadmap     Roadmap   @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  chapters    Chapter[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model Chapter {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   title       String
   description String?
-  topics      Topic[]
   subjectId   Int
-  subject     Subject  @relation(fields: [subjectId], references: [id])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  subject     Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topics      Topic[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model Topic {
-  id          Int      @id @default(autoincrement())
+  id          Int            @id @default(autoincrement())
   title       String
   description String?
   chapterId   Int
-  progress UserProgress[]
-  chapter     Chapter  @relation(fields: [chapterId], references: [id])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  chapter     Chapter        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  progress    UserProgress[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 }
 
 model UserProgress {
-  id          Int       @id @default(autoincrement())
+  id          Int      @id @default(autoincrement())
   userId      Int
   topicId     Int
-  completed   Boolean   @default(false)
+  completed   Boolean  @default(false)
   completedAt DateTime?
 
-  user        User      @relation(fields: [userId], references: [id])
-  topic       Topic     @relation(fields: [topicId], references: [id])
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic       Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
 
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@unique([userId, topicId])
 }

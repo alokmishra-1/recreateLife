@@ -1,15 +1,16 @@
+
 import { Router } from "express";
 import prisma from "../config/prisma.js";
 
 const router = Router();
 
+// ========================================
 // MARK TOPIC AS COMPLETED
+// ========================================
 router.post("/topics/:topicId/complete", async (req, res) => {
   try {
     const topicId = Number(req.params.topicId);
-
-    // Temporary: testing ke liye userId
-    const userId = Number(req.body.userId);
+    const userId = req.user.id;
 
     if (!Number.isInteger(topicId) || topicId <= 0) {
       return res.status(400).json({
@@ -27,23 +28,13 @@ router.post("/topics/:topicId/complete", async (req, res) => {
 
     const topic = await prisma.topic.findUnique({
       where: { id: topicId },
+      select: { id: true },
     });
 
     if (!topic) {
       return res.status(404).json({
         success: false,
         message: "Topic not found",
-      });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
       });
     }
 
@@ -66,7 +57,7 @@ router.post("/topics/:topicId/complete", async (req, res) => {
       },
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Topic marked as completed",
       progress,
@@ -74,18 +65,20 @@ router.post("/topics/:topicId/complete", async (req, res) => {
   } catch (error) {
     console.error("Complete topic error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to complete topic",
     });
   }
 });
 
+// ========================================
 // MARK TOPIC AS INCOMPLETE
+// ========================================
 router.patch("/topics/:topicId/incomplete", async (req, res) => {
   try {
     const topicId = Number(req.params.topicId);
-    const userId = Number(req.body.userId);
+    const userId = req.user.id;
 
     if (!Number.isInteger(topicId) || topicId <= 0) {
       return res.status(400).json({
@@ -130,7 +123,7 @@ router.patch("/topics/:topicId/incomplete", async (req, res) => {
       },
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Topic marked as incomplete",
       progress,
@@ -138,33 +131,24 @@ router.patch("/topics/:topicId/incomplete", async (req, res) => {
   } catch (error) {
     console.error("Incomplete topic error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to update topic progress",
     });
   }
 });
 
+// ========================================
 // GET USER PROGRESS
-router.get("/users/:userId", async (req, res) => {
+// ========================================
+router.get("/me", async (req, res) => {
   try {
-    const userId = Number(req.params.userId);
+    const userId = req.user.id;
 
     if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID",
-      });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
       });
     }
 
@@ -186,31 +170,33 @@ router.get("/users/:userId", async (req, res) => {
       },
     });
 
-    const completedCount = progress.filter(
+    const completedTopics = progress.filter(
       (item) => item.completed
     ).length;
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       totalTopicsTracked: progress.length,
-      completedTopics: completedCount,
-      incompleteTopics: progress.length - completedCount,
+      completedTopics,
+      incompleteTopics: progress.length - completedTopics,
       progress,
     });
   } catch (error) {
     console.error("Get user progress error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to fetch user progress",
     });
   }
 });
 
-// GET OVERALL PROGRESS
-router.get("/users/:userId/summary", async (req, res) => {
+// ========================================
+// GET OVERALL PROGRESS SUMMARY
+// ========================================
+router.get("/me/summary", async (req, res) => {
   try {
-    const userId = Number(req.params.userId);
+    const userId = req.user.id;
 
     if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(400).json({
@@ -219,34 +205,28 @@ router.get("/users/:userId/summary", async (req, res) => {
       });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const [totalTopics, completedTopics] = await Promise.all([
+      prisma.topic.count(),
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
-    }
+      prisma.userProgress.count({
+        where: {
+          userId,
+          completed: true,
+        },
+      }),
+    ]);
 
-    const totalTopics = await prisma.topic.count();
-
-    const completedTopics = await prisma.userProgress.count({
-      where: {
-        userId,
-        completed: true,
-      },
-    });
-
-    const incompleteTopics = totalTopics - completedTopics;
+    const incompleteTopics = Math.max(
+      totalTopics - completedTopics,
+      0
+    );
 
     const percentage =
       totalTopics === 0
         ? 0
         : Math.round((completedTopics / totalTopics) * 100);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       summary: {
         totalTopics,
@@ -258,9 +238,96 @@ router.get("/users/:userId/summary", async (req, res) => {
   } catch (error) {
     console.error("Progress summary error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to calculate progress summary",
+    });
+  }
+});
+
+// ========================================
+// GET ROADMAP-WISE PROGRESS
+// ========================================
+router.get("/roadmaps/:roadmapId", async (req, res) => {
+  try {
+    const roadmapId = Number(req.params.roadmapId);
+    const userId = req.user.id;
+
+    if (!Number.isInteger(roadmapId) || roadmapId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid roadmap ID",
+      });
+    }
+
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const roadmap = await prisma.roadmap.findUnique({
+      where: { id: roadmapId },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+      },
+    });
+
+    if (!roadmap) {
+      return res.status(404).json({
+        success: false,
+        message: "Roadmap not found",
+      });
+    }
+
+    const topicFilter = {
+      chapter: {
+        subject: {
+          roadmapId,
+        },
+      },
+    };
+
+    const [totalTopics, completedTopics] = await Promise.all([
+      prisma.topic.count({
+        where: topicFilter,
+      }),
+
+      prisma.userProgress.count({
+        where: {
+          userId,
+          completed: true,
+          topic: topicFilter,
+        },
+      }),
+    ]);
+
+    const incompleteTopics = totalTopics - completedTopics;
+
+    const percentage =
+      totalTopics === 0
+        ? 0
+        : Math.round((completedTopics / totalTopics) * 100);
+
+    return res.status(200).json({
+      success: true,
+      roadmap,
+      summary: {
+        totalTopics,
+        completedTopics,
+        incompleteTopics,
+        percentage,
+      },
+    });
+  } catch (error) {
+    console.error("Roadmap progress error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to calculate roadmap progress",
     });
   }
 });
