@@ -6,9 +6,7 @@ import validateOptionalDescription from "../utils/validation.js";
 
 const router = Router();
 
-// ========================================
 // GET ALL ROADMAPS
-// ========================================
 router.get("/", async (req, res) => {
   try {
     const roadmaps = await prisma.roadmap.findMany({
@@ -29,9 +27,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-// ========================================
 // GET SINGLE ROADMAP WITH ALL CONTENT
-// ========================================
 router.get("/:id", async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -368,9 +364,7 @@ router.put("/:id", adminOnly, async (req, res) => {
   }
 });
 
-// ========================================
 // DELETE ROADMAP - ADMIN ONLY
-// ========================================
 router.delete("/:id", adminOnly, async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -561,9 +555,7 @@ router.put("/:id/subjects/:subjectId", adminOnly, async (req, res) => {
   }
 });
 
-// ========================================
 // DELETE SUBJECT - ADMIN ONLY
-// ========================================
 router.delete("/:id/subjects/:subjectId", adminOnly, async (req, res) => {
   try {
     const roadmapId = Number(req.params.id);
@@ -771,9 +763,7 @@ router.put(
   }
 );
 
-// ========================================
 // DELETE CHAPTER - ADMIN ONLY
-// ========================================
 router.delete(
   "/:id/subjects/:subjectId/chapters/:chapterId",
   adminOnly,
@@ -1003,9 +993,7 @@ router.put(
   }
 );
 
-// ========================================
 // DELETE TOPIC - ADMIN ONLY
-// ========================================
 router.delete(
   "/:id/subjects/:subjectId/chapters/:chapterId/topics/:topicId",
   adminOnly,
