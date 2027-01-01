@@ -2,6 +2,7 @@
 import bcrypt from "bcrypt";
 import express from "express";
 import jwt from "jsonwebtoken";
+import loginLimiter from "../middleware/rateLimitMiddleware.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BCRYPT_ROUNDS = 12;
@@ -152,11 +153,11 @@ export function createAuthRouter(prisma, options = {}) {
         return sendEmailConflict(res);
       }
 
-      next(error);
+      return next(error);
     }
   });
 
-  router.post("/login", async (req, res, next) => {
+  router.post("/login", loginLimiter, async (req, res, next) => {
     const { errors, email, password } = validateLogin(req.body);
 
     if (Object.keys(errors).length > 0) {
@@ -239,7 +240,7 @@ export function createAuthRouter(prisma, options = {}) {
         },
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   });
 

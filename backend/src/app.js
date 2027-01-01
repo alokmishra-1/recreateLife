@@ -1,3 +1,4 @@
+
 import cors from "cors";
 import express from "express";
 import "dotenv/config";
@@ -10,71 +11,40 @@ import usersRouter from "./routes/users.js";
 
 const app = express();
 
-// ==============================
-// Global Middlewares
-// ==============================
-
-app.use(cors());
-app.use(express.json());
-app.use("/api/users", protect, usersRouter);
-
-
-// ==============================
-// Authentication Routes
-// ==============================
-
-app.use("/api/auth", createAuthRouter(prisma));
-
-// ==============================
-// Protected Routes
-// ==============================
-
-app.use("/api/roadmaps", protect, roadmapRouter);
-app.use("/api/progress", protect, progressRouter);
-
 app.locals.prisma = prisma;
 
-// ==============================
-// Database Test Route
-// ==============================
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
+// Global middlewares
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  })
+);
 
-app.get("/test-db", async (req, res, next) => {
-  try {
-    const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        createdAt: true,
-      },
-    });
+app.use(express.json({ limit: "10kb" }));
 
-    res.status(200).json({
-      success: true,
-      message: "Database connected successfully!",
-      users,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// ==============================
-// Home Route
-// ==============================
-
+// Home route
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
-    message: "RestartLife API is running",
+    message: "RecreateLife API is running",
   });
 });
 
-// ==============================
-// 404 Not Found Handler
-// ==============================
+// Authentication routes
+app.use("/api/auth", createAuthRouter(prisma));
 
+// Protected routes
+app.use("/api/users", protect, usersRouter);
+app.use("/api/roadmaps", protect, roadmapRouter);
+app.use("/api/progress", protect, progressRouter);
+
+// 404 handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -82,14 +52,17 @@ app.use((req, res) => {
   });
 });
 
-// ==============================
-// Global Error Handler
-// ==============================
-
+// Global error handler
 app.use((error, req, res, next) => {
-  console.error("Global Error:", error);
+  const statusCode = error.statusCode || error.status || 500;
 
-  // Invalid JSON request body
+  console.error("Global Error:", {
+    message: error.message,
+    statusCode,
+    method: req.method,
+    path: req.originalUrl,
+  });
+
   if (
     error instanceof SyntaxError &&
     error.status === 400 &&
@@ -101,14 +74,19 @@ app.use((error, req, res, next) => {
     });
   }
 
-  const statusCode = error.statusCode || error.status || 500;
+  if (error.type === "entity.too.large") {
+    return res.status(413).json({
+      success: false,
+      message: "Request body is too large",
+    });
+  }
 
   const message =
     statusCode >= 500
       ? "Internal server error"
       : error.message || "Something went wrong";
 
-  res.status(statusCode).json({
+  return res.status(statusCode).json({
     success: false,
     message,
   });

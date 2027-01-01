@@ -39,16 +39,28 @@ async function protect(req, res, next) {
       decoded = jwt.verify(token, jwtSecret, {
         algorithms: ["HS256"],
       });
-    } catch (error) {
+    } catch {
       return res.status(401).json({
         success: false,
         message: "Invalid or expired token.",
       });
     }
 
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      typeof decoded.sub !== "string" ||
+      !/^[1-9]\d*$/.test(decoded.sub)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid user information in token.",
+      });
+    }
+
     const userId = Number(decoded.sub);
 
-    if (!Number.isInteger(userId) || userId <= 0) {
+    if (!Number.isSafeInteger(userId)) {
       return res.status(401).json({
         success: false,
         message: "Invalid user information in token.",
@@ -73,9 +85,9 @@ async function protect(req, res, next) {
 
     req.user = user;
 
-    next();
+    return next();
   } catch (error) {
-    next(error);
+    return next(error);
   }
 }
 
