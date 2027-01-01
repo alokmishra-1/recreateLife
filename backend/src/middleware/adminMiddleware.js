@@ -1,5 +1,5 @@
 
-const adminOnly = (req, res, next) => {
+function adminOnly(req, res, next) {
   if (!req.user) {
     return res.status(401).json({
       success: false,
@@ -14,7 +14,7 @@ const adminOnly = (req, res, next) => {
     });
   }
 
-  next();
-};
+  return next();
+}
 
 export default adminOnly;

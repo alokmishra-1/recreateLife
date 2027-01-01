@@ -4,22 +4,24 @@ import prisma from "../config/prisma.js";
 
 const router = Router();
 
-// ========================================
+function isValidId(id) {
+  return Number.isSafeInteger(id) && id > 0;
+}
+
 // MARK TOPIC AS COMPLETED
-// ========================================
-router.post("/topics/:topicId/complete", async (req, res) => {
+router.post("/topics/:topicId/complete", async (req, res, next) => {
   try {
     const topicId = Number(req.params.topicId);
     const userId = req.user.id;
 
-    if (!Number.isInteger(topicId) || topicId <= 0) {
+    if (!isValidId(topicId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid topic ID",
       });
     }
 
-    if (!Number.isInteger(userId) || userId <= 0) {
+    if (!isValidId(userId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID",
@@ -38,6 +40,8 @@ router.post("/topics/:topicId/complete", async (req, res) => {
       });
     }
 
+    const completedAt = new Date();
+
     const progress = await prisma.userProgress.upsert({
       where: {
         userId_topicId: {
@@ -47,13 +51,13 @@ router.post("/topics/:topicId/complete", async (req, res) => {
       },
       update: {
         completed: true,
-        completedAt: new Date(),
+        completedAt,
       },
       create: {
         userId,
         topicId,
         completed: true,
-        completedAt: new Date(),
+        completedAt,
       },
     });
 
@@ -63,63 +67,54 @@ router.post("/topics/:topicId/complete", async (req, res) => {
       progress,
     });
   } catch (error) {
-    console.error("Complete topic error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to complete topic",
-    });
+    return next(error);
   }
 });
 
-// ========================================
 // MARK TOPIC AS INCOMPLETE
-// ========================================
-router.patch("/topics/:topicId/incomplete", async (req, res) => {
+router.patch("/topics/:topicId/incomplete", async (req, res, next) => {
   try {
     const topicId = Number(req.params.topicId);
     const userId = req.user.id;
 
-    if (!Number.isInteger(topicId) || topicId <= 0) {
+    if (!isValidId(topicId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid topic ID",
       });
     }
 
-    if (!Number.isInteger(userId) || userId <= 0) {
+    if (!isValidId(userId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID",
       });
     }
 
-    const existingProgress = await prisma.userProgress.findUnique({
+    const result = await prisma.userProgress.updateMany({
       where: {
-        userId_topicId: {
-          userId,
-          topicId,
-        },
+        userId,
+        topicId,
+      },
+      data: {
+        completed: false,
+        completedAt: null,
       },
     });
 
-    if (!existingProgress) {
+    if (result.count === 0) {
       return res.status(404).json({
         success: false,
         message: "Progress record not found",
       });
     }
 
-    const progress = await prisma.userProgress.update({
+    const progress = await prisma.userProgress.findUnique({
       where: {
         userId_topicId: {
           userId,
           topicId,
         },
-      },
-      data: {
-        completed: false,
-        completedAt: null,
       },
     });
 
@@ -129,23 +124,16 @@ router.patch("/topics/:topicId/incomplete", async (req, res) => {
       progress,
     });
   } catch (error) {
-    console.error("Incomplete topic error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update topic progress",
-    });
+    return next(error);
   }
 });
 
-// ========================================
 // GET USER PROGRESS
-// ========================================
-router.get("/me", async (req, res) => {
+router.get("/me", async (req, res, next) => {
   try {
     const userId = req.user.id;
 
-    if (!Number.isInteger(userId) || userId <= 0) {
+    if (!isValidId(userId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID",
@@ -182,23 +170,16 @@ router.get("/me", async (req, res) => {
       progress,
     });
   } catch (error) {
-    console.error("Get user progress error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch user progress",
-    });
+    return next(error);
   }
 });
 
-// ========================================
 // GET OVERALL PROGRESS SUMMARY
-// ========================================
-router.get("/me/summary", async (req, res) => {
+router.get("/me/summary", async (req, res, next) => {
   try {
     const userId = req.user.id;
 
-    if (!Number.isInteger(userId) || userId <= 0) {
+    if (!isValidId(userId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID",
@@ -236,31 +217,24 @@ router.get("/me/summary", async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Progress summary error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to calculate progress summary",
-    });
+    return next(error);
   }
 });
 
-// ========================================
 // GET ROADMAP-WISE PROGRESS
-// ========================================
-router.get("/roadmaps/:roadmapId", async (req, res) => {
+router.get("/roadmaps/:roadmapId", async (req, res, next) => {
   try {
     const roadmapId = Number(req.params.roadmapId);
     const userId = req.user.id;
 
-    if (!Number.isInteger(roadmapId) || roadmapId <= 0) {
+    if (!isValidId(roadmapId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid roadmap ID",
       });
     }
 
-    if (!Number.isInteger(userId) || userId <= 0) {
+    if (!isValidId(userId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID",
@@ -305,7 +279,10 @@ router.get("/roadmaps/:roadmapId", async (req, res) => {
       }),
     ]);
 
-    const incompleteTopics = totalTopics - completedTopics;
+    const incompleteTopics = Math.max(
+      totalTopics - completedTopics,
+      0
+    );
 
     const percentage =
       totalTopics === 0
@@ -323,12 +300,7 @@ router.get("/roadmaps/:roadmapId", async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Roadmap progress error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to calculate roadmap progress",
-    });
+    return next(error);
   }
 });
 
